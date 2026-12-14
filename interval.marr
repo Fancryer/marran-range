@@ -1,0 +1,22 @@
+module Interval [count sum fold each]
+
+import @native Numbers [+ - <]
+
+//| How many integers a range holds.  An empty range holds none, so
+//| `count 5 5` and `count 5 2` are both `0`.
+funct count (lo Int) (hi Int) : Int =
+  if lo `<` hi then (hi `-` lo) else 0
+
+//| The sum of every integer in the range, and `0` for an empty one.
+funct sum (lo Int) (hi Int) : Int =
+  if lo `<` hi then (lo `+` sum (lo `+` 1) hi) else 0
+
+//| Fold over the range from the low end.  `fold {acc x = acc `+` x} 0 1 4` is
+//| `1 + 2 + 3`, because the upper bound is not part of the range.
+funct fold [A] {| R} (f A -> Int -> `R A) (z A) (lo Int) (hi Int) : `R A =
+  if lo `<` hi then fold f (f z lo) (lo `+` 1) hi else z
+
+//| Run `f` on every integer in the range, in increasing order.  The row is
+//| whatever `f` performs, so a printing body is legal where `Output` is.
+funct each {| R} (f Int -> `R ()) (lo Int) (hi Int) : `R () =
+  if lo `<` hi then (f lo; each f (lo `+` 1) hi) else ()
