@@ -9,5 +9,5 @@ version "0.2.0"
 description "Half-open integer ranges: opaque ranges with iteration, conversion, bounds and predicates"
 license "MIT"
 repository "https://github.com/Fancryer/marran-range"
-marr ">=0.3.0.4 <=0.3.0.4"
+marr ">=0.3.0.4 <0.4.0"
 deps { registry { "std.core" "=0.3.0.4" "std.containers" "=0.3.0.4" } }
