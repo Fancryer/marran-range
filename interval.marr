@@ -1,22 +1,235 @@
-module Interval [count sum fold each]
+module Interval [
+  Range
+  range
+  lo
+  hi
+  bounds
+  is_empty
+  count
+  contains
+  clamp
+  shift
+  intersect
+  overlaps
+  is_subrange
+  split_at
+  sum
+  product
+  to_array
+  to_list
+  to_iter
+  map
+  filter
+  fold
+  fold_right
+  each
+  each_reverse
+  any
+  all
+  count_if
+  find
+  find_map
+]
 
-import @native Numbers [+ - <]
+import @native Numbers [+ - * < quot]
+import maybe [Maybe Some None]
+import list [List Nil Cons reverse as list_reverse to_array as list_to_array]
+import iter [Iter Done Yield]
 
-//| How many integers a range holds.  An empty range holds none, so
-//| `count 5 5` and `count 5 2` are both `0`.
-funct count (lo Int) (hi Int) : Int =
-  if lo `<` hi then (hi `-` lo) else 0
+//| A half-open integer range: `lo <= i < hi`.  The representation is hidden;
+//| `range lo hi` builds one and `lo`/`hi`/`bounds` inspect it.  An empty range
+//| has equal bounds, so `range 5 2` is the empty range at `5`.
+opaque type Range = #{lower Int; upper Int}
 
-//| The sum of every integer in the range, and `0` for an empty one.
-funct sum (lo Int) (hi Int) : Int =
-  if lo `<` hi then (lo `+` sum (lo `+` 1) hi) else 0
+//| Build the range of integers from `lo` (inclusive) to `hi` (exclusive).
+//| When `hi` is not above `lo`, the result is empty and has both bounds at
+//| `lo`.
+funct range (lo Int) (hi Int) : Range =
+  if lo `<` hi then #{lower = lo; upper = hi} else #{lower = lo; upper = lo}
 
-//| Fold over the range from the low end.  `fold {acc x = acc `+` x} 0 1 4` is
-//| `1 + 2 + 3`, because the upper bound is not part of the range.
-funct fold [A] {| R} (f A -> Int -> `R A) (z A) (lo Int) (hi Int) : `R A =
-  if lo `<` hi then fold f (f z lo) (lo `+` 1) hi else z
+//| The lower bound of the range.
+funct lo (r Range) : Int = r@lower
 
-//| Run `f` on every integer in the range, in increasing order.  The row is
-//| whatever `f` performs, so a printing body is legal where `Output` is.
-funct each {| R} (f Int -> `R ()) (lo Int) (hi Int) : `R () =
-  if lo `<` hi then (f lo; each f (lo `+` 1) hi) else ()
+//| The upper bound of the range (exclusive).
+funct hi (r Range) : Int = r@upper
+
+//| Both bounds as a pair.
+funct bounds (r Range) : (Int, Int) = (r@lower, r@upper)
+
+//| Whether the range holds no integers.
+funct is_empty (r Range) : Boolean = if r@lower `<` r@upper then false else true
+
+//| How many integers the range holds.
+funct count (r Range) : Int = if r@lower `<` r@upper then r@upper `-` r@lower else 0
+
+//| Whether `i` belongs to the range.
+funct contains (i Int) (r Range) : Boolean =
+  if r@lower `<` r@upper then
+    if i `<` r@lower then false else if i `<` r@upper then true else false
+  else
+    false
+
+//| Clamp `i` into the range.  An empty range returns its lower bound.
+funct clamp (i Int) (r Range) : Int =
+  if r@lower `<` r@upper then
+    if i `<` r@lower then r@lower else if i `<` r@upper then i else r@upper `-` 1
+  else
+    r@lower
+
+//| Shift both bounds by `delta`.
+funct shift (delta Int) (r Range) : Range = range (r@lower `+` delta) (r@upper `+` delta)
+
+//| The intersection of two ranges; empty when they do not overlap.
+funct intersect (a Range) (b Range) : Range =
+  val start = max_of a@lower b@lower;
+  val stop = min_of a@upper b@upper;
+  if start `<` stop then range start stop else range start start
+
+//| Whether two ranges share at least one integer.
+funct overlaps (a Range) (b Range) : Boolean =
+  if a@lower `<` a@upper then
+    if b@lower `<` b@upper then
+      if max_of a@lower b@lower `<` min_of a@upper b@upper then true else false
+    else
+      false
+  else
+    false
+
+//| Whether every integer of `a` is also in `b`.  An empty range is a subrange
+//| of every range.
+funct is_subrange (a Range) (b Range) : Boolean =
+  if is_empty a then
+    true
+  else if is_empty b then
+    false
+  else if a@lower `<` b@lower then false else if b@upper `<` a@upper then false else true
+
+//| Split a range at `i` into the part before `i` and the part from `i`.
+funct split_at (i Int) (r Range) : (Range, Range) =
+  if r@lower `<` r@upper then
+    (val cut = if i `<` r@lower then r@lower else if i `<` r@upper then i else r@upper;
+     (range r@lower cut, range cut r@upper)
+    )
+  else
+    (range r@lower r@lower, range r@lower r@lower)
+
+//| The sum of every integer in the range, in O(1), and `0` when empty.
+funct sum (r Range) : Int =
+  if r@lower `<` r@upper then
+    (((r@lower `+` r@upper) `-` 1) `*` (r@upper `-` r@lower)) `quot` 2
+  else
+    0
+
+//| The product of every integer in the range, and `1` when empty.
+funct product (r Range) : Int = product_go r@lower r@upper
+
+//| Convert the range to an array.
+funct to_array (r Range) : [Int] = list_to_array $ to_list r
+
+//| Convert the range to a list, in increasing order.
+funct to_list (r Range) : List#[Int] = list_go r@lower r@upper
+
+//| Convert the range to a lazy `Iter`, in increasing order.
+funct to_iter (r Range) : Iter#[Int] = iter_go r@lower r@upper
+
+//| Map every integer to an array element, in increasing order.
+funct map [A] {| R} (f Int -> `R A) (r Range) : `R [A] =
+  list_to_array $ list_reverse $ map_go f r@lower r@upper Nil
+
+//| Keep the integers for which `p` holds, in increasing order.
+funct filter {| R} (p Int -> `R Boolean) (r Range) : `R [Int] =
+  list_to_array $ list_reverse $ filter_go p r@lower r@upper Nil
+
+//| Left fold over the range: `fold f z (range 1 4)` is `f (f (f z 1) 2) 3`.
+funct fold [A] {| R} (f A -> Int -> `R A) (z A) (r Range) : `R A =
+  fold_go f z r@lower r@upper
+
+//| Right fold over the range: `fold_right f z (range 1 4)` is
+//| `f 1 (f 2 (f 3 z))`.
+funct fold_right [A] {| R} (f Int -> A -> `R A) (z A) (r Range) : `R A =
+  fold_right_go f z r@lower r@upper
+
+//| Run `f` on every integer, increasing.
+funct each {| R} (f Int -> `R ()) (r Range) : `R () = each_go f r@lower r@upper
+
+//| Run `f` on every integer, decreasing.
+funct each_reverse {| R} (f Int -> `R ()) (r Range) : `R () =
+  each_reverse_go f r@lower r@upper
+
+//| Whether `p` holds for at least one integer; stops at the first `true`.
+funct any {| R} (p Int -> `R Boolean) (r Range) : `R Boolean = any_go p r@lower r@upper
+
+//| Whether `p` holds for every integer; stops at the first `false`, `true`
+//| when empty.
+funct all {| R} (p Int -> `R Boolean) (r Range) : `R Boolean = all_go p r@lower r@upper
+
+//| How many integers satisfy `p`.
+funct count_if {| R} (p Int -> `R Boolean) (r Range) : `R Int =
+  count_if_go p r@lower r@upper 0
+
+//| The first integer satisfying `p`, or `None`.
+funct find {| R} (p Int -> `R Boolean) (r Range) : `R Maybe#[Int] =
+  find_go p r@lower r@upper
+
+//| The first result `f` produces, or `None`.
+funct find_map [B] {| R} (f Int -> `R Maybe#[B]) (r Range) : `R Maybe#[B] =
+  find_map_go f r@lower r@upper
+
+//| Internal helpers.
+
+funct max_of (a Int) (b Int) : Int = if a `<` b then b else a
+
+funct min_of (a Int) (b Int) : Int = if a `<` b then a else b
+
+funct product_go (i Int) (hi Int) : Int =
+  if i `<` hi then i `*` product_go (i `+` 1) hi else 1
+
+funct map_go [A] {| R} (f Int -> `R A) (i Int) (hi Int) (acc List#[A]) : `R List#[A] =
+  if i `<` hi then map_go f (i `+` 1) hi (Cons (f i) acc) else acc
+
+funct filter_go {| R} (p Int -> `R Boolean) (i Int) (hi Int) (acc List#[Int])
+  : `R List#[Int]
+  =
+    if i `<` hi then
+      if p i then filter_go p (i `+` 1) hi $ Cons i acc else filter_go p (i `+` 1) hi acc
+    else
+      acc
+
+funct list_go (i Int) (hi Int) : List#[Int] =
+  if i `<` hi then Cons i $ list_go (i `+` 1) hi else Nil
+
+funct iter_go (i Int) (hi Int) : Iter#[Int] =
+  if i `<` hi then Yield i $ iter_go (i `+` 1) hi else Done
+
+funct fold_go [A] {| R} (f A -> Int -> `R A) (z A) (i Int) (hi Int) : `R A =
+  if i `<` hi then fold_go f (f z i) (i `+` 1) hi else z
+
+funct fold_right_go [A] {| R} (f Int -> A -> `R A) (z A) (lo Int) (i Int) : `R A =
+  if lo `<` i then fold_right_go f (f (i `-` 1) z) lo $ i `-` 1 else z
+
+funct each_go {| R} (f Int -> `R ()) (i Int) (hi Int) : `R () =
+  if i `<` hi then (f i; each_go f (i `+` 1) hi) else ()
+
+funct each_reverse_go {| R} (f Int -> `R ()) (lo Int) (i Int) : `R () =
+  if lo `<` i then (f (i `-` 1); each_reverse_go f lo $ i `-` 1) else ()
+
+funct any_go {| R} (p Int -> `R Boolean) (i Int) (hi Int) : `R Boolean =
+  if i `<` hi then if p i then true else any_go p (i `+` 1) hi else false
+
+funct all_go {| R} (p Int -> `R Boolean) (i Int) (hi Int) : `R Boolean =
+  if i `<` hi then if p i then all_go p (i `+` 1) hi else false else true
+
+funct count_if_go {| R} (p Int -> `R Boolean) (i Int) (hi Int) (acc Int) : `R Int =
+  if i `<` hi then
+    if p i then count_if_go p (i `+` 1) hi (acc `+` 1) else count_if_go p (i `+` 1) hi acc
+  else
+    acc
+
+funct find_go {| R} (p Int -> `R Boolean) (i Int) (hi Int) : `R Maybe#[Int] =
+  if i `<` hi then if p i then Some i else find_go p (i `+` 1) hi else None
+
+funct find_map_go [B] {| R} (f Int -> `R Maybe#[B]) (i Int) (hi Int) : `R Maybe#[B] =
+  if i `<` hi then
+    match f i to | #Some x => Some x | #None => find_map_go f (i `+` 1) hi
+  else
+    None

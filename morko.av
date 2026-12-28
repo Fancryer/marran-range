@@ -1,12 +1,13 @@
 ; range: half-open integer ranges.
 ;
 ; A range is the pair `lo`, `hi` and means `lo <= i < hi`: the lower bound is
-; included, the upper one is not, so `count 0 3` is 3 and an empty range is
-; `hi <= lo` rather than an error.
+; included, the upper one is not, so `count (range 0 3)` is 3 and an empty
+; range has equal bounds.
 
 name "range"
-version "0.1.0"
-description "Half-open integer ranges: count, sum, fold and each"
+version "0.2.0"
+description "Half-open integer ranges: opaque ranges with iteration, conversion, bounds and predicates"
 license "MIT"
 repository "https://github.com/Fancryer/marran-range"
-marr ">=0.2.9 <0.3"
+marr ">=0.3.0.4 <=0.3.0.4"
+deps { registry { "std.core" "=0.3.0.4" "std.containers" "=0.3.0.4" } }
